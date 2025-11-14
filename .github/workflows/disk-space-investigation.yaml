@@ -1,0 +1,125 @@
+name: Disk Space Investigation
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  investigate-disk-usage:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Show initial disk usage
+        run: |
+          echo "=== Disk Usage Overview ==="
+          df -h
+          echo ""
+          echo "=== Root filesystem usage ==="
+          df -h /
+
+      - name: Find largest directories
+        run: |
+          echo "=== Top 20 largest directories in /usr ==="
+          sudo du -h /usr 2>/dev/null | sort -rh | head -20
+          echo ""
+          echo "=== Top 20 largest directories in /opt ==="
+          sudo du -h /opt 2>/dev/null | sort -rh | head -20
+          echo ""
+          echo "=== Top 20 largest directories in /var ==="
+          sudo du -h /var 2>/dev/null | sort -rh | head -20
+          echo ""
+          echo "=== Top 20 largest directories overall ==="
+          sudo du -h / --max-depth=2 2>/dev/null | sort -rh | head -20
+
+      - name: List installed packages by size
+        run: |
+          echo "=== Top 30 largest installed packages ==="
+          dpkg-query -Wf '${Installed-Size}\t${Package}\n' | sort -rn | head -30 | awk '{printf "%.2f MB\t%s\n", $1/1024, $2}'
+
+      - name: Check specific tool directories
+        run: |
+          echo "=== Docker images ==="
+          docker images -a || true
+          echo ""
+          echo "=== Snap packages ==="
+          snap list 2>/dev/null || echo "Snap not available"
+          echo ""
+          echo "=== Android SDK ==="
+          du -sh /usr/local/lib/android 2>/dev/null || echo "Android SDK not found"
+          echo ""
+          echo "=== .NET ==="
+          du -sh /usr/share/dotnet 2>/dev/null || echo ".NET not found"
+          echo ""
+          echo "=== Haskell ==="
+          du -sh /opt/ghc 2>/dev/null || echo "GHC not found"
+          du -sh /usr/local/.ghcup 2>/dev/null || echo "GHCup not found"
+          echo ""
+          echo "=== Swift ==="
+          du -sh /usr/share/swift 2>/dev/null || echo "Swift not found"
+          echo ""
+          echo "=== Hostedtoolcache ==="
+          du -sh /opt/hostedtoolcache/* 2>/dev/null || echo "Hostedtoolcache not found"
+
+      - name: List caches and temp directories
+        run: |
+          echo "=== Apt cache ==="
+          du -sh /var/cache/apt 2>/dev/null || echo "Apt cache not found"
+          echo ""
+          echo "=== Temp directories ==="
+          du -sh /tmp 2>/dev/null || true
+          du -sh /var/tmp 2>/dev/null || true
+
+  test-cleanup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Show disk space before cleanup
+        run: |
+          echo "=== Disk space BEFORE cleanup ==="
+          df -h /
+
+      - name: Remove unnecessary packages and directories
+        run: |
+          echo "=== Removing Android SDK ==="
+          sudo rm -rf /usr/local/lib/android || true
+
+          echo "=== Removing .NET ==="
+          sudo rm -rf /usr/share/dotnet || true
+
+          echo "=== Removing Haskell ==="
+          sudo rm -rf /opt/ghc || true
+          sudo rm -rf /usr/local/.ghcup || true
+
+          echo "=== Removing large tool caches ==="
+          sudo rm -rf /opt/hostedtoolcache/CodeQL || true
+          sudo rm -rf /opt/hostedtoolcache/go || true
+          sudo rm -rf /opt/hostedtoolcache/node || true
+
+          echo "=== Removing Swift ==="
+          sudo rm -rf /usr/share/swift || true
+
+          echo "=== Cleaning apt cache ==="
+          sudo apt-get clean || true
+
+          echo "=== Removing Docker images ==="
+          docker rmi $(docker images -q) 2>/dev/null || true
+
+          echo "=== Removing unused packages ==="
+          sudo apt-get autoremove -y || true
+
+      - name: Show disk space after cleanup
+        run: |
+          echo "=== Disk space AFTER cleanup ==="
+          df -h /
+          echo ""
+          echo "=== Space freed up ==="
+          echo "Check the difference between before and after"
